@@ -1,10 +1,13 @@
 package com.home.servicelinks.ui.components
 
+import com.home.servicelinks.ui.theme.FieldShape
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.home.servicelinks.model.CustomLink
 import com.home.servicelinks.model.ServiceEntry
+import com.home.servicelinks.model.ServiceCategory
+import com.home.servicelinks.model.DefaultServiceCategories
 import com.home.servicelinks.ui.i18n.AppStrings
 import com.home.servicelinks.ui.i18n.EnglishStrings
 import com.home.servicelinks.ui.theme.LinksTheme
@@ -37,6 +42,7 @@ fun ServiceEditorDialog(
     existing: ServiceEntry?,
     darkMode: String = "Dark",
     strings: AppStrings = EnglishStrings,
+    categories: List<ServiceCategory> = DefaultServiceCategories,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)? = null,
     onSave: (ServiceEntry) -> Unit
@@ -80,10 +86,10 @@ fun ServiceEditorDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(28.dp),
             title = {
                 Text(
                     text = if (existing == null) strings.addServiceTitle else strings.editServiceTitle,
@@ -105,7 +111,7 @@ fun ServiceEditorDialog(
                         label = { Text(strings.serviceNameLabel) },
                         singleLine = true,
                         isError = nameError,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = FieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -121,7 +127,7 @@ fun ServiceEditorDialog(
                         value = desc,
                         onValueChange = { desc = it },
                         label = { Text(strings.descriptionLabel) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = FieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -129,24 +135,24 @@ fun ServiceEditorDialog(
                     Box {
                         OutlinedButton(
                             onClick = { catMenuOpen = true },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = FieldShape,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.onSurface
                             ),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("${strings.categoryLabel}: ${strings.formatCategory(category)}")
+                            Text("${strings.categoryLabel}: ${categories.firstOrNull { it.id == category }?.label(strings.isPolish) ?: strings.formatCategory(category)}")
                         }
                         DropdownMenu(
                             expanded = catMenuOpen,
                             onDismissRequest = { catMenuOpen = false },
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         ) {
-                            AvailableCategories.forEach { cat ->
+                            categories.forEach { cat ->
                                 DropdownMenuItem(
-                                    text = { Text(strings.formatCategory(cat), color = MaterialTheme.colorScheme.onSurface) },
-                                    onClick = { category = cat; catMenuOpen = false }
+                                    text = { Text(cat.label(strings.isPolish), color = MaterialTheme.colorScheme.onSurface) },
+                                    onClick = { category = cat.id; catMenuOpen = false }
                                 )
                             }
                         }
@@ -181,10 +187,10 @@ fun ServiceEditorDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .aspectRatio(1f)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(
-                                                if (isSelected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surfaceVariant
+                                                if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                                else MaterialTheme.colorScheme.surfaceContainerHighest
                                             )
                                             .clickable {
                                                 selectedIconName = if (isSelected) "" else pName
@@ -194,7 +200,7 @@ fun ServiceEditorDialog(
                                         Icon(
                                             imageVector = iconVector,
                                             contentDescription = pName,
-                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
@@ -221,10 +227,10 @@ fun ServiceEditorDialog(
                         value = tailscale,
                         onValueChange = { tailscale = it },
                         label = { Text(strings.tailscaleLabel) },
-                        placeholder = { Text("e.g. http://my-host:8080") },
+                        placeholder = { Text(strings.tailscalePlaceholder) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = FieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -233,10 +239,10 @@ fun ServiceEditorDialog(
                         value = cloudflare,
                         onValueChange = { cloudflare = it },
                         label = { Text(strings.cloudflareLabel) },
-                        placeholder = { Text("e.g. https://app.mydomain.com") },
+                        placeholder = { Text(strings.cloudflarePlaceholder) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = FieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -245,10 +251,10 @@ fun ServiceEditorDialog(
                         value = lan,
                         onValueChange = { lan = it },
                         label = { Text(strings.lanLabel) },
-                        placeholder = { Text("e.g. http://192.168.1.100:8080") },
+                        placeholder = { Text(strings.lanPlaceholder) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = FieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -268,11 +274,11 @@ fun ServiceEditorDialog(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        TextButton(
+                        OutlinedTextButton(
                             onClick = {
                                 customLinks.add(CustomLink("", ""))
                             },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                            contentColor = MaterialTheme.colorScheme.primary
                         ) {
                             Icon(Icons.Default.Add, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
@@ -286,32 +292,38 @@ fun ServiceEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            OutlinedTextField(
-                                value = link.label,
-                                onValueChange = { newLabel ->
-                                    customLinks[index] = link.copy(label = newLabel)
-                                },
-                                label = { Text(strings.customLinkLabel) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = fieldColors,
-                                modifier = Modifier.weight(0.4f)
-                            )
-                            OutlinedTextField(
-                                value = link.url,
-                                onValueChange = { newUrl ->
-                                    customLinks[index] = link.copy(url = newUrl)
-                                },
-                                label = { Text(strings.customLinkUrl) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(10.dp),
-                                colors = fieldColors,
-                                modifier = Modifier.weight(0.5f)
-                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = link.label,
+                                    onValueChange = { newLabel ->
+                                        customLinks[index] = link.copy(label = newLabel)
+                                    },
+                                    label = { Text(strings.customLinkLabel) },
+                                    singleLine = true,
+                                    shape = FieldShape,
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    value = link.url,
+                                    onValueChange = { newUrl ->
+                                        customLinks[index] = link.copy(url = newUrl)
+                                    },
+                                    label = { Text(strings.customLinkUrl) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                    shape = FieldShape,
+                                    colors = fieldColors,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                             IconButton(onClick = {
                                 customLinks.removeAt(index)
                             }) {
-                                Icon(Icons.Default.Delete, "Remove link", tint = MaterialTheme.colorScheme.error)
+                                Icon(Icons.Default.Delete, strings.removeLink, tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
@@ -323,17 +335,17 @@ fun ServiceEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (existing != null && onDelete != null) {
-                        TextButton(
+                        OutlinedTextButton(
                             onClick = { onDelete(); onDismiss() },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                            contentColor = MaterialTheme.colorScheme.error
                         ) {
                             Text(strings.delete)
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(
+                    OutlinedTextButton(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
                         Text(strings.cancel)
                     }
@@ -363,9 +375,10 @@ fun ServiceEditorDialog(
                                 )
                             }
                         },
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     ) {
                         Text(strings.save)

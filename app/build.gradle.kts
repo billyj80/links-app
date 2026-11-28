@@ -13,8 +13,8 @@ android {
         applicationId = "com.home.servicelinks"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 101
+        versionName = "3.0"
 
         // Required for F-Droid reproducible builds
         vectorDrawables.useSupportLibrary = true
@@ -62,6 +62,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")

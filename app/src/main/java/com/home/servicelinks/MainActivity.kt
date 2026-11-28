@@ -6,10 +6,21 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,13 +49,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.view.WindowCompat
+import com.home.servicelinks.data.BackupSettings
 import com.home.servicelinks.data.LinksRepository
 import com.home.servicelinks.model.AppShortcut
 import com.home.servicelinks.model.ServiceEntry
+import com.home.servicelinks.model.ServiceCategory
+import com.home.servicelinks.model.DefaultServiceCategories
 import com.home.servicelinks.ui.components.*
 import com.home.servicelinks.ui.i18n.getAppStrings
 import com.home.servicelinks.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -52,9 +67,35 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        // Keep the system gesture-navigation area transparent on Android 10+
+        // (Android 13 otherwise applies a contrasting navigation-bar scrim).
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
+            window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+        }
+
         setContent { LinksApp() }
     }
 }
+
+/**
+ * Tab transition, selectable in Settings > Appearance.
+ *
+ * slide = false (default, "Glide"): no fade and no horizontal slide. The content switches
+ * instantly and only the default AnimatedContent size animation remains, which is the smooth
+ * vertical glide as the header/content height changes between tabs.
+ *
+ * slide = true ("Slide & glide", the original): a soft fade with a very small horizontal drift
+ * (1/12 of the width) on top of the same default size animation.
+ */
+private fun AnimatedContentTransitionScope<Int>.tabTransition(slide: Boolean): ContentTransform =
+    if (slide) {
+        (fadeIn() + slideInHorizontally { it / 12 }) togetherWith (fadeOut() + slideOutHorizontally { -it / 12 })
+    } else {
+        EnterTransition.None togetherWith ExitTransition.None
+    }
 
 @Composable
 fun LinksApp() {
@@ -67,6 +108,11 @@ fun LinksApp() {
     val strings = remember(language) { getAppStrings(language) }
 
     var services by remember { mutableStateOf(LinksRepository.loadServices(prefs)) }
+    var serviceCategories by remember { mutableStateOf(LinksRepository.loadCategories(prefs)) }
+    var categoryManagerOpen by remember { mutableStateOf(false) }
+    var categoryEditorOpen by remember { mutableStateOf(false) }
+    var categoryEditing by remember { mutableStateOf<ServiceCategory?>(null) }
+    var categoryDraft by remember { mutableStateOf(serviceCategories) }
     var shortcuts by remember { mutableStateOf(LinksRepository.loadShortcuts(prefs)) }
     var query by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("All") }
@@ -80,6 +126,8 @@ fun LinksApp() {
     var darkMode by remember { mutableStateOf(prefs.getString("theme", "Dark") ?: "Dark") }
     var compact by remember { mutableStateOf(prefs.getBoolean("compact", true)) }
     var colorLinks by remember { mutableStateOf(prefs.getBoolean("colorLinks", true)) }
+    var dynamicColor by remember { mutableStateOf(prefs.getBoolean("dynamicColor", false)) }
+    var slideAnimation by remember { mutableStateOf(prefs.getBoolean("slideAnimation", false)) }
 
     // Reorder state for Services and Apps tabs
     var reorderServices by remember { mutableStateOf(false) }
@@ -96,13 +144,18 @@ fun LinksApp() {
     fun loadInstalledAppsAsync() {
         if (installedApps.isNotEmpty() || isLoadingApps) return
         isLoadingApps = true
-        scope.launch(Dispatchers.IO) {
+        scope.launch(Dispatchers.Default) {
             val pm = context.packageManager
             val list = runCatching {
-                pm.getInstalledApplications(PackageManager.GET_META_DATA)
-                    .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-                    .map { AppShortcut(it.packageName, pm.getApplicationLabel(it).toString()) }
+                // One query for launchable apps instead of a per-package launch-intent lookup
+                val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                pm.queryIntentActivities(intent, 0)
+                    .asSequence()
+                    .map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
+                    .distinctBy { it.first }
+                    .map { AppShortcut(it.first, it.second) }
                     .sortedBy { it.label.lowercase() }
+                    .toList()
             }.getOrDefault(emptyList())
             withContext(Dispatchers.Main) {
                 installedApps = list
@@ -111,11 +164,16 @@ fun LinksApp() {
         }
     }
 
-    LaunchedEffect(tab) {
-        if (tab == 1) {
-            loadInstalledAppsAsync()
-        }
+    // Lazy prefetch: wait until the first frames are drawn, then load the installed-app
+    // list in the background so the picker opens instantly. Also loads on demand.
+    LaunchedEffect(Unit) {
+        delay(1200)
+        loadInstalledAppsAsync()
     }
+    LaunchedEffect(tab) {
+        if (tab == 1) loadInstalledAppsAsync()
+    }
+    val installedByPackage = remember(installedApps) { installedApps.associateBy { it.packageName } }
 
     fun saveServices(v: List<ServiceEntry>) {
         services = v
@@ -136,185 +194,202 @@ fun LinksApp() {
         }
     }
 
-    val filteredServices = services.filter {
+    val filteredServices = remember(services, category, query, sort, serviceCategories, language, strings) { services.filter {
         (category == "All" || it.category == category) &&
-        (query.isBlank() || listOf(it.name, it.description, it.category).any { v -> v.contains(query, true) })
+        (query.isBlank() || listOf(it.name, it.description, it.category, serviceCategories.firstOrNull { c -> c.id == it.category }?.label(language == "pl").orEmpty()).any { v -> v.contains(query, true) })
     }.let { l ->
         when (sort) {
             "Name A–Z" -> l.sortedBy { it.name.lowercase() }
             "Name Z–A" -> l.sortedByDescending { it.name.lowercase() }
-            "Category" -> l.sortedWith(compareBy<ServiceEntry> { strings.formatCategory(it.category) }.thenBy { it.name })
+            "Category" -> l.sortedWith(compareBy<ServiceEntry> { serviceCategories.firstOrNull { c -> c.id == it.category }?.label(language == "pl") ?: strings.formatCategory(it.category) }.thenBy { it.name })
             "Newest" -> l.sortedByDescending { it.created }
             "Oldest" -> l.sortedBy { it.created }
             else -> l
         }
-    }
+    } }
 
     val isDark = darkMode == "Dark" || (darkMode == "System" && isSystemInDarkTheme())
 
+    // Keep the gesture handle legible in both app themes without adding a
+    // background behind the system navigation area.
+    val activity = context as? ComponentActivity
+    SideEffect {
+        activity?.window?.let { window ->
+            window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+                window.navigationBarDividerColor = android.graphics.Color.TRANSPARENT
+            }
+            WindowCompat.getInsetsController(window, window.decorView)
+                .isAppearanceLightNavigationBars = !isDark
+        }
+    }
+
     // Whole app and all dialogs wrapped in LinksTheme so dark mode is fully inherited
-    LinksTheme(darkMode = darkMode) {
+    LinksTheme(darkMode = darkMode, dynamicColor = dynamicColor) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .background(MaterialTheme.colorScheme.background)
-                        .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp)
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                AnimatedContent(
+                    targetState = tab,
+                    transitionSpec = { tabTransition(slideAnimation) },
+                    label = "tabHeaderTransition"
+                ) { targetTab ->
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .background(MaterialTheme.colorScheme.background)
+                            .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 8.dp)
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = when (tab) { 0 -> strings.tabLinks; 1 -> strings.tabApps; else -> strings.tabSettings },
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = when (tab) {
-                                    0 -> strings.headerSubtitleLinks
-                                    1 -> strings.headerSubtitleApps
-                                    else -> strings.headerSubtitleSettings
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-
-                        // Top bar actions
-                        if (tab == 0) {
-                            FilledIconButton(
-                                onClick = { editingService = null; editorOpen = true },
-                                colors = IconButtonDefaults.filledIconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
-                            ) {
-                                Icon(Icons.Default.Add, strings.addService)
-                            }
-                        }
-
-                        if (tab == 1) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(
-                                    onClick = { reorderApps = !reorderApps }
-                                ) {
-                                    Icon(
-                                        imageVector = if (reorderApps) Icons.Default.Done else Icons.Default.SwapVert,
-                                        contentDescription = if (reorderApps) strings.done else strings.reorderApps,
-                                        tint = if (reorderApps) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                FilledIconButton(
-                                    onClick = {
-                                        loadInstalledAppsAsync()
-                                        appPickerOpen = true
-                                    },
-                                    colors = IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.primary,
-                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                ) {
-                                    Icon(Icons.Default.Add, strings.addAppShortcut)
-                                }
-                            }
-                        }
-                    }
-
-                    if (tab == 1) {
-                        Spacer(Modifier.height(14.dp))
-                        OutlinedTextField(
-                            value = searchAppsQuery,
-                            onValueChange = { searchAppsQuery = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text(strings.searchServicesPlaceholder) },
-                            leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                    }
-
-                    if (tab == 0) {
-                        Spacer(Modifier.height(14.dp))
-                        // Restored original clean Search services bar style without extra tinting
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text(strings.searchServicesPlaceholder) },
-                            leadingIcon = { Icon(Icons.Default.Search, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(16.dp)
-                        )
-                        Spacer(Modifier.height(8.dp))
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Box {
-                                val currentSortLabel = when (sort) {
-                                    "Name A–Z" -> strings.sortNameAZ
-                                    "Name Z–A" -> strings.sortNameZA
-                                    "Category" -> strings.sortCategory
-                                    "Newest" -> strings.sortNewest
-                                    "Oldest" -> strings.sortOldest
-                                    else -> strings.sortCustomOrder
-                                }
-                                OutlinedButton(
-                                    onClick = { sortMenuOpen = true },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = when (targetTab) { 0 -> strings.tabLinks; 1 -> strings.tabApps; else -> strings.tabSettings },
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    text = when (targetTab) {
+                                        0 -> strings.headerSubtitleLinks
+                                        1 -> strings.headerSubtitleApps
+                                        else -> strings.headerSubtitleSettings
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            // Top bar actions
+                            if (targetTab == 0) {
+                                FilledIconButton(
+                                    onClick = { editingService = null; editorOpen = true },
+                                    shape = CircleShape,
+                                    colors = IconButtonDefaults.filledIconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    )
                                 ) {
-                                    Icon(Icons.Default.Tune, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(currentSortLabel)
-                                    Icon(Icons.Default.ArrowDropDown, null)
-                                }
-                                DropdownMenu(
-                                    expanded = sortMenuOpen,
-                                    onDismissRequest = { sortMenuOpen = false },
-                                    modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-                                ) {
-                                    listOf(
-                                        "Custom order" to strings.sortCustomOrder,
-                                        "Name A–Z" to strings.sortNameAZ,
-                                        "Name Z–A" to strings.sortNameZA,
-                                        "Category" to strings.sortCategory,
-                                        "Newest" to strings.sortNewest,
-                                        "Oldest" to strings.sortOldest
-                                    ).forEach { (key, label) ->
-                                        DropdownMenuItem(
-                                            text = { Text(label, color = MaterialTheme.colorScheme.onSurface) },
-                                            onClick = { sort = key; sortMenuOpen = false }
-                                        )
-                                    }
+                                    Icon(Icons.Default.Add, strings.addService)
                                 }
                             }
 
-                            // Minimal reorder button for services (icon only)
-                            IconButton(
-                                onClick = {
-                                    reorderServices = !reorderServices
-                                    if (reorderServices) {
-                                        sort = "Custom order"
-                                        category = "All"
+                            if (targetTab == 1) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = { reorderApps = !reorderApps }
+                                    ) {
+                                        Icon(
+                                            imageVector = if (reorderApps) Icons.Default.Done else Icons.Default.SwapVert,
+                                            contentDescription = if (reorderApps) strings.done else strings.reorderApps,
+                                            tint = if (reorderApps) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    FilledIconButton(
+                                        onClick = {
+                                            loadInstalledAppsAsync()
+                                            appPickerOpen = true
+                                        },
+                                        shape = CircleShape,
+                                        colors = IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        )
+                                    ) {
+                                        Icon(Icons.Default.Add, strings.addAppShortcut)
                                     }
                                 }
+                            }
+                        }
+
+                        if (targetTab == 1) {
+                            Spacer(Modifier.height(14.dp))
+                            SearchField(
+                                value = searchAppsQuery,
+                                onValueChange = { searchAppsQuery = it },
+                                placeholder = strings.searchServicesPlaceholder,
+                                leadingIcon = Icons.Default.Search
+                            )
+                        }
+
+                        if (targetTab == 0) {
+                            Spacer(Modifier.height(14.dp))
+                            // Restored original clean Search services bar style without extra tinting
+                            SearchField(
+                                value = query,
+                                onValueChange = { query = it },
+                                placeholder = strings.searchServicesPlaceholder,
+                                leadingIcon = Icons.Default.Search
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Icon(
-                                    imageVector = if (reorderServices) Icons.Default.Done else Icons.Default.SwapVert,
-                                    contentDescription = if (reorderServices) strings.done else strings.reorder,
-                                    tint = if (reorderServices) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Box {
+                                    val currentSortLabel = when (sort) {
+                                        "Name A–Z" -> strings.sortNameAZ
+                                        "Name Z–A" -> strings.sortNameZA
+                                        "Category" -> strings.sortCategory
+                                        "Newest" -> strings.sortNewest
+                                        "Oldest" -> strings.sortOldest
+                                        else -> strings.sortCustomOrder
+                                    }
+                                    OutlinedButton(
+                                        onClick = { sortMenuOpen = true },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+                                    ) {
+                                        Icon(Icons.Default.Tune, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(currentSortLabel)
+                                        Icon(Icons.Default.ArrowDropDown, null)
+                                    }
+                                    DropdownMenu(
+                                        expanded = sortMenuOpen,
+                                        onDismissRequest = { sortMenuOpen = false },
+                                        modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+                                    ) {
+                                        listOf(
+                                            "Custom order" to strings.sortCustomOrder,
+                                            "Name A–Z" to strings.sortNameAZ,
+                                            "Name Z–A" to strings.sortNameZA,
+                                            "Category" to strings.sortCategory,
+                                            "Newest" to strings.sortNewest,
+                                            "Oldest" to strings.sortOldest
+                                        ).forEach { (key, label) ->
+                                            DropdownMenuItem(
+                                                text = { Text(label, color = MaterialTheme.colorScheme.onSurface) },
+                                                onClick = { sort = key; sortMenuOpen = false }
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Minimal reorder button for services (icon only)
+                                IconButton(
+                                    onClick = {
+                                        reorderServices = !reorderServices
+                                        if (reorderServices) {
+                                            sort = "Custom order"
+                                            category = "All"
+                                        }
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (reorderServices) Icons.Default.Done else Icons.Default.SwapVert,
+                                        contentDescription = if (reorderServices) strings.done else strings.reorder,
+                                        tint = if (reorderServices) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
@@ -328,176 +403,156 @@ fun LinksApp() {
                     .fillMaxSize()
                     .padding(top = padding.calculateTopPadding())
             ) {
-                when (tab) {
-                    0 -> Column(Modifier.fillMaxSize()) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            (listOf("All") + AvailableCategories.filter { c -> services.any { it.category == c } }).forEach {
-                                FilterChip(
-                                    selected = category == it,
-                                    onClick = { category = it },
-                                    label = { Text(strings.formatCategory(it)) }
-                                )
-                            }
-                        }
-                        if (filteredServices.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text(strings.noServicesFound, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 120.dp),
-                                verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
-                                modifier = Modifier.fillMaxSize()
+                AnimatedContent(
+                    targetState = tab,
+                    modifier = Modifier.fillMaxSize(),
+                    transitionSpec = { tabTransition(slideAnimation) },
+                    label = "tabContentTransition"
+                ) { targetTab ->
+                    when (targetTab) {
+                        0 -> Column(Modifier.fillMaxSize()) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                items(filteredServices, key = { it.id }) { service ->
-                                    ServiceCard(
-                                        service = service,
-                                        compact = compact,
-                                        colorLinks = colorLinks,
-                                        reorder = reorderServices,
-                                        strings = strings,
-                                        onOpen = { openUrl(it) },
-                                        onEdit = { editingService = service; editorOpen = true },
-                                        onMove = { delta ->
-                                            val idx = services.indexOfFirst { it.id == service.id }
-                                            val dest = (idx + delta).coerceIn(0, services.lastIndex)
-                                            if (idx >= 0 && idx != dest) {
-                                                val m = services.toMutableList()
-                                                val item = m.removeAt(idx)
-                                                m.add(dest, item)
-                                                saveServices(m)
-                                            }
-                                        }
+                                (listOf("All") + serviceCategories.map { it.id }.filter { c -> services.any { it.category == c } }).forEach {
+                                    FilterChip(
+                                        selected = category == it,
+                                        onClick = { category = it },
+                                        shape = CircleShape,
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                        ),
+                                        leadingIcon = if (category == it) { { Icon(Icons.Default.Check, null, Modifier.size(18.dp)) } } else null,
+                                        label = { Text(if (it == "All") strings.categoryAll else serviceCategories.firstOrNull { c -> c.id == it }?.label(language == "pl") ?: strings.formatCategory(it)) }
                                     )
                                 }
                             }
-                        }
-                    }
-                    1 -> {
-                        val pm = context.packageManager
-                        val filteredShortcuts = if (searchAppsQuery.isBlank()) shortcuts
-                        else shortcuts.filter { sc ->
-                            val app = installedApps.find { it.packageName == sc.packageName }
-                            val label = sc.label.ifBlank { app?.label ?: sc.packageName }
-                            label.contains(searchAppsQuery, ignoreCase = true) ||
-                                sc.packageName.contains(searchAppsQuery, ignoreCase = true)
-                        }
-                        if (isLoadingApps && shortcuts.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                            }
-                        } else if (shortcuts.isEmpty()) {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Icon(Icons.Default.Apps, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text(strings.noAppShortcuts, style = MaterialTheme.typography.titleLarge)
-                                    Text(strings.tapToChooseApp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (filteredServices.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Text(strings.noServicesFound, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            } else {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 120.dp),
+                                    verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    items(filteredServices, key = { it.id }, contentType = { "service" }) { service ->
+                                        ServiceCard(
+                                            service = service,
+                                            compact = compact,
+                                            colorLinks = colorLinks,
+                                            reorder = reorderServices,
+                                            strings = strings,
+                                            categoryLabel = serviceCategories.firstOrNull { it.id == service.category }?.label(language == "pl") ?: strings.formatCategory(service.category),
+                                            categoryColor = serviceCategories.firstOrNull { it.id == service.category }?.let { parseCategoryColor(it.color) } ?: MaterialTheme.colorScheme.onSurfaceVariant,
+                                            onOpen = { openUrl(it) },
+                                            onEdit = { editingService = service; editorOpen = true },
+                                            onMove = { delta ->
+                                                val idx = services.indexOfFirst { it.id == service.id }
+                                                val dest = (idx + delta).coerceIn(0, services.lastIndex)
+                                                if (idx >= 0 && idx != dest) {
+                                                    val m = services.toMutableList()
+                                                    val item = m.removeAt(idx)
+                                                    m.add(dest, item)
+                                                    saveServices(m)
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
-                        } else {
-                            LazyColumn(
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 120.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(filteredShortcuts, key = { it.packageName }) { sc ->
-                                    val app = installedApps.find { it.packageName == sc.packageName }
-                                    Surface(
-                                        shape = RoundedCornerShape(18.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                                    ) {
-                                        Row(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clickable {
-                                                    pm.getLaunchIntentForPackage(sc.packageName)?.let { context.startActivity(it) }
-                                                }
-                                                .padding(14.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                        }
+                        1 -> {
+                            val pm = context.packageManager
+                            val filteredShortcuts = remember(shortcuts, searchAppsQuery, installedByPackage) { if (searchAppsQuery.isBlank()) shortcuts
+                            else shortcuts.filter { sc ->
+                                val app = installedByPackage[sc.packageName]
+                                val label = sc.label.ifBlank { app?.label ?: sc.packageName }
+                                label.contains(searchAppsQuery, ignoreCase = true) ||
+                                    sc.packageName.contains(searchAppsQuery, ignoreCase = true)
+                            } }
+                            if (isLoadingApps && shortcuts.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                                }
+                            } else if (shortcuts.isEmpty()) {
+                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Icon(Icons.Default.Apps, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Spacer(Modifier.height(8.dp))
+                                        Text(strings.noAppShortcuts, style = MaterialTheme.typography.titleLarge)
+                                        Text(strings.tapToChooseApp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            } else {
+                                LazyColumn(
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 120.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxSize()
+                                ) {
+                                    items(filteredShortcuts, key = { it.packageName }, contentType = { "app" }) { sc ->
+                                        val app = installedByPackage[sc.packageName]
+                                        Surface(
+                                            shape = RoundedCornerShape(28.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer
                                         ) {
-                                            // Custom Icon rendering
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(44.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                                contentAlignment = Alignment.Center
+                                            Row(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        pm.getLaunchIntentForPackage(sc.packageName)?.let { context.startActivity(it) }
+                                                    }
+                                                    .padding(14.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                if (sc.customIconUri != null) {
-                                                    val bmp = remember(sc.customIconUri) {
-                                                        BitmapFactory.decodeFile(sc.customIconUri)
+                                                AppShortcutIcon(
+                                                    packageName = sc.packageName,
+                                                    customIconUri = sc.customIconUri,
+                                                    presetName = sc.customIconName
+                                                )
+
+                                                Spacer(Modifier.width(14.dp))
+
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(sc.label.ifBlank { app?.label ?: sc.packageName }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                                    Text(sc.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+
+                                                if (reorderApps) {
+                                                    // Reorder buttons: Move up & Move down
+                                                    IconButton(onClick = {
+                                                        val idx = shortcuts.indexOfFirst { it.packageName == sc.packageName }
+                                                        if (idx > 0) {
+                                                            val m = shortcuts.toMutableList()
+                                                            val item = m.removeAt(idx)
+                                                            m.add(idx - 1, item)
+                                                            saveShortcuts(m)
+                                                        }
+                                                    }, modifier = Modifier.size(34.dp)) {
+                                                        Icon(Icons.Default.KeyboardArrowUp, strings.moveUp, tint = MaterialTheme.colorScheme.primary)
                                                     }
-                                                    if (bmp != null) {
-                                                        Image(
-                                                            bitmap = bmp.asImageBitmap(),
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(38.dp)
-                                                        )
-                                                    } else {
-                                                        Icon(Icons.Default.Android, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
-                                                    }
-                                                } else if (sc.customIconName != null) {
-                                                    val vector = vectorForAppIconName(sc.customIconName)
-                                                    if (vector != null) {
-                                                        Icon(vector, null, modifier = Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary)
-                                                    } else {
-                                                        Icon(Icons.Default.Android, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                                                    IconButton(onClick = {
+                                                        val idx = shortcuts.indexOfFirst { it.packageName == sc.packageName }
+                                                        if (idx in 0 until shortcuts.lastIndex) {
+                                                            val m = shortcuts.toMutableList()
+                                                            val item = m.removeAt(idx)
+                                                            m.add(idx + 1, item)
+                                                            saveShortcuts(m)
+                                                        }
+                                                    }, modifier = Modifier.size(34.dp)) {
+                                                        Icon(Icons.Default.KeyboardArrowDown, strings.moveDown, tint = MaterialTheme.colorScheme.primary)
                                                     }
                                                 } else {
-                                                    val drawable: Drawable? = runCatching { pm.getApplicationIcon(sc.packageName) }.getOrNull()
-                                                    if (drawable != null) {
-                                                        AndroidView(
-                                                            factory = { android.widget.ImageView(it).apply { setImageDrawable(drawable) } },
-                                                            modifier = Modifier.size(38.dp)
-                                                        )
-                                                    } else {
-                                                        Icon(Icons.Default.Android, null, modifier = Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                                                    IconButton(onClick = { editingShortcut = sc }, modifier = Modifier.size(34.dp)) {
+                                                        Icon(Icons.Default.Edit, strings.edit, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
-                                                }
-                                            }
-
-                                            Spacer(Modifier.width(14.dp))
-
-                                            Column(Modifier.weight(1f)) {
-                                                Text(sc.label.ifBlank { app?.label ?: sc.packageName }, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
-                                                Text(sc.packageName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            }
-
-                                            if (reorderApps) {
-                                                // Reorder buttons: Move up & Move down
-                                                IconButton(onClick = {
-                                                    val idx = shortcuts.indexOfFirst { it.packageName == sc.packageName }
-                                                    if (idx > 0) {
-                                                        val m = shortcuts.toMutableList()
-                                                        val item = m.removeAt(idx)
-                                                        m.add(idx - 1, item)
-                                                        saveShortcuts(m)
-                                                    }
-                                                }, modifier = Modifier.size(34.dp)) {
-                                                    Icon(Icons.Default.KeyboardArrowUp, strings.moveUp, tint = MaterialTheme.colorScheme.primary)
-                                                }
-                                                IconButton(onClick = {
-                                                    val idx = shortcuts.indexOfFirst { it.packageName == sc.packageName }
-                                                    if (idx in 0 until shortcuts.lastIndex) {
-                                                        val m = shortcuts.toMutableList()
-                                                        val item = m.removeAt(idx)
-                                                        m.add(idx + 1, item)
-                                                        saveShortcuts(m)
-                                                    }
-                                                }, modifier = Modifier.size(34.dp)) {
-                                                    Icon(Icons.Default.KeyboardArrowDown, strings.moveDown, tint = MaterialTheme.colorScheme.primary)
-                                                }
-                                            } else {
-                                                IconButton(onClick = { editingShortcut = sc }, modifier = Modifier.size(34.dp)) {
-                                                    Icon(Icons.Default.Edit, strings.edit, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                             }
                                         }
@@ -505,236 +560,287 @@ fun LinksApp() {
                                 }
                             }
                         }
-                    }
-                    else -> Column(
-                        Modifier
-                            .fillMaxSize()
-                            .verticalScroll(rememberScrollState())
-                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 120.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        // Language Selection Card
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        else -> Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 120.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                Text(
-                                    text = strings.languageSectionTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                val languageOptions = listOf(
-                                    "en" to "English",
-                                    "pl" to "Polski"
-                                )
-                                languageOptions.forEach { (key, label) ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                language = key
-                                                prefs.edit().putString("language", key).apply()
-                                            }
-                                            .padding(vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = language == key,
-                                            onClick = {
-                                                language = key
-                                                prefs.edit().putString("language", key).apply()
-                                            },
-                                            colors = RadioButtonDefaults.colors(
-                                                selectedColor = MaterialTheme.colorScheme.primary
-                                            ),
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                            // Language Selection Card
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Text(
+                                        text = strings.languageSectionTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    val languageOptions = listOf(
+                                        "en" to strings.languageEnglishName,
+                                        "pl" to strings.languagePolishName
+                                    )
+                                    languageOptions.forEach { (key, label) ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    language = key
+                                                    prefs.edit().putString("language", key).apply()
+                                                }
+                                                .padding(vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = language == key,
+                                                onClick = {
+                                                    language = key
+                                                    prefs.edit().putString("language", key).apply()
+                                                },
+                                                colors = RadioButtonDefaults.colors(
+                                                    selectedColor = MaterialTheme.colorScheme.primary
+                                                ),
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // Appearance Card with compact spacing and updated descriptive labels
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                                Text(
-                                    text = strings.appearanceSectionTitle,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Spacer(Modifier.height(4.dp))
-                                val themeOptions = listOf(
-                                    "System" to strings.themeFollowSystem,
-                                    "Light" to strings.themeLight,
-                                    "Dark" to strings.themeDark
-                                )
-                                themeOptions.forEach { (key, label) ->
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable {
-                                                darkMode = key
-                                                prefs.edit().putString("theme", key).apply()
-                                            }
-                                            .padding(vertical = 3.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        RadioButton(
-                                            selected = darkMode == key,
-                                            onClick = {
-                                                darkMode = key
-                                                prefs.edit().putString("theme", key).apply()
-                                            },
-                                            colors = RadioButtonDefaults.colors(
-                                                selectedColor = MaterialTheme.colorScheme.primary
-                                            ),
-                                            modifier = Modifier.size(36.dp)
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
+                            // Appearance Card with compact spacing and updated descriptive labels
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                    Text(
+                                        text = strings.appearanceSectionTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(4.dp))
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                        SettingSwitch(strings.dynamicColorTitle, strings.dynamicColorSubtitle, dynamicColor) {
+                                            dynamicColor = it
+                                            prefs.edit().putBoolean("dynamicColor", it).apply()
+                                        }
+                                    }
+                                    val themeOptions = listOf(
+                                        "System" to strings.themeFollowSystem,
+                                        "Light" to strings.themeLight,
+                                        "Dark" to strings.themeDark
+                                    )
+                                    themeOptions.forEach { (key, label) ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable {
+                                                    darkMode = key
+                                                    prefs.edit().putString("theme", key).apply()
+                                                }
+                                                .padding(vertical = 3.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = darkMode == key,
+                                                onClick = {
+                                                    darkMode = key
+                                                    prefs.edit().putString("theme", key).apply()
+                                                },
+                                                colors = RadioButtonDefaults.colors(
+                                                    selectedColor = MaterialTheme.colorScheme.primary
+                                                ),
+                                                modifier = Modifier.size(36.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                    SettingSwitch(strings.tabAnimationTitle, strings.tabAnimationSubtitle, slideAnimation) {
+                                        slideAnimation = it
+                                        prefs.edit().putBoolean("slideAnimation", it).apply()
                                     }
                                 }
                             }
-                        }
 
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(strings.serviceListSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                SettingSwitch(strings.compactCardsTitle, strings.compactCardsSubtitle, compact) {
-                                    compact = it
-                                    prefs.edit().putBoolean("compact", it).apply()
-                                }
-                                SettingSwitch(strings.colorLinksTitle, strings.colorLinksSubtitle, colorLinks) {
-                                    colorLinks = it
-                                    prefs.edit().putBoolean("colorLinks", it).apply()
-                                }
-                                if (colorLinks) {
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(strings.serviceListSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    SettingSwitch(strings.compactCardsTitle, strings.compactCardsSubtitle, compact) {
+                                        compact = it
+                                        prefs.edit().putBoolean("compact", it).apply()
+                                    }
+                                    SettingSwitch(strings.colorLinksTitle, strings.colorLinksSubtitle, colorLinks) {
+                                        colorLinks = it
+                                        prefs.edit().putBoolean("colorLinks", it).apply()
+                                    }
+                                    if (colorLinks) {
+                                        Spacer(Modifier.height(8.dp))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            LinkLegend(strings.pillTailscale, LinkTail)
+                                            LinkLegend(strings.pillCloudflare, LinkCloud)
+                                            LinkLegend(strings.pillLan, LinkLan)
+                                        }
+                                    }
                                     Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                                            .clickable { categoryDraft = serviceCategories; categoryManagerOpen = true }
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(strings.manageCategories, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                            Text(strings.manageCategoriesSubtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(strings.backupSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(strings.backupSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.height(10.dp))
+                                    val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+                                        if (uri != null) runCatching {
+                                            context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                                                it.write(
+                                                LinksRepository.exportBackupJson(
+                                                    services,
+                                                    shortcuts,
+                                                    serviceCategories,
+                                                    BackupSettings(
+                                                        language = language,
+                                                        theme = darkMode,
+                                                        compact = compact,
+                                                        colorLinks = colorLinks,
+                                                        slideAnimation = slideAnimation,
+                                                        dynamicColor = dynamicColor
+                                                    )
+                                                )
+                                            )
+                                            }
+                                        }.onSuccess {
+                                            scope.launch { snackbarHostState.showSnackbar(strings.backupExportSuccess) }
+                                        }.onFailure {
+                                            scope.launch { snackbarHostState.showSnackbar(strings.backupExportFailed + it.localizedMessage) }
+                                        }
+                                    }
+                                    val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                                        if (uri != null) runCatching {
+                                            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: error(strings.couldNotReadFile)
+                                            val backupResult = LinksRepository.importBackupJson(raw, java.io.File(context.filesDir, "custom_app_icons"))
+                                            if (backupResult.services.isNotEmpty()) {
+                                                saveServices(backupResult.services)
+                                            }
+                                            if (backupResult.shortcuts.isNotEmpty()) {
+                                                saveShortcuts(backupResult.shortcuts)
+                                            }
+                                            if (backupResult.categories.isNotEmpty()) {
+                                                val cats = backupResult.categories
+                                                serviceCategories = cats
+                                                categoryDraft = cats
+                                                LinksRepository.saveCategories(prefs, cats)
+                                                if (category != "All" && cats.none { it.id == category }) category = "All"
+                                            }
+                                            backupResult.settings?.let { st ->
+                                                val ed = prefs.edit()
+                                                st.language?.takeIf { it.isNotBlank() }?.let { language = it; ed.putString("language", it) }
+                                                st.theme?.takeIf { it in listOf("System", "Light", "Dark") }?.let { darkMode = it; ed.putString("theme", it) }
+                                                st.compact?.let { compact = it; ed.putBoolean("compact", it) }
+                                                st.colorLinks?.let { colorLinks = it; ed.putBoolean("colorLinks", it) }
+                                                st.dynamicColor?.let { dynamicColor = it; ed.putBoolean("dynamicColor", it) }
+                                                st.slideAnimation?.let { slideAnimation = it; ed.putBoolean("slideAnimation", it) }
+                                                ed.apply()
+                                            }
+                                            backupResult
+                                        }.onSuccess { result ->
+                                            val msg = if (result.categories.isNotEmpty() || result.settings != null) {
+                                                strings.backupImportSuccessFull.format(result.services.size, result.shortcuts.size, result.categories.size)
+                                            } else if (result.shortcuts.isNotEmpty()) {
+                                                strings.backupImportSuccessWithShortcuts.format(result.services.size, result.shortcuts.size)
+                                            } else {
+                                                strings.backupImportSuccess.format(result.services.size)
+                                            }
+                                            scope.launch { snackbarHostState.showSnackbar(msg) }
+                                        }.onFailure {
+                                            scope.launch { snackbarHostState.showSnackbar(strings.backupImportFailed + it.localizedMessage) }
+                                        }
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        LinkLegend("Tailscale", LinkTail)
-                                        LinkLegend("Cloudflare", LinkCloud)
-                                        LinkLegend("LAN", LinkLan)
+                                        OutlinedButton(
+                                            onClick = { export.launch("links-backup.json") },
+                                            shape = CircleShape,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+                                        ) {
+                                            Icon(Icons.Default.FileDownload, null)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(strings.exportButton)
+                                        }
+                                        OutlinedButton(
+                                            onClick = { import.launch(arrayOf("application/json", "text/plain", "*/*")) },
+                                            shape = CircleShape,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+                                        ) {
+                                            Icon(Icons.Default.FileUpload, null)
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(strings.importButton)
+                                        }
                                     }
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(strings.backupFormatNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
-                        }
 
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(strings.backupSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Spacer(Modifier.height(4.dp))
-                                Text(strings.backupSubtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(10.dp))
-                                val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-                                    if (uri != null) runCatching {
-                                        context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                                            it.write(LinksRepository.exportBackupJson(services, shortcuts))
-                                        }
-                                    }.onSuccess {
-                                        scope.launch { snackbarHostState.showSnackbar(strings.backupExportSuccess) }
-                                    }.onFailure {
-                                        scope.launch { snackbarHostState.showSnackbar(strings.backupExportFailed + it.localizedMessage) }
-                                    }
-                                }
-                                val import = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-                                    if (uri != null) runCatching {
-                                        val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.readText() ?: error("Could not read file")
-                                        val backupResult = LinksRepository.importBackupJson(raw)
-                                        if (backupResult.services.isNotEmpty()) {
-                                            saveServices(backupResult.services)
-                                        }
-                                        if (backupResult.shortcuts.isNotEmpty()) {
-                                            saveShortcuts(backupResult.shortcuts)
-                                        }
-                                        backupResult
-                                    }.onSuccess { result ->
-                                        val msg = if (result.shortcuts.isNotEmpty()) {
-                                            strings.backupImportSuccessWithShortcuts.format(result.services.size, result.shortcuts.size)
-                                        } else {
-                                            strings.backupImportSuccess.format(result.services.size)
-                                        }
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    }.onFailure {
-                                        scope.launch { snackbarHostState.showSnackbar(strings.backupImportFailed + it.localizedMessage) }
-                                    }
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Surface(
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer
+                            ) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(strings.aboutSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("${services.size} ${strings.servicesCountWord} · ${shortcuts.size} ${strings.appShortcutsCountWord}", color = MaterialTheme.colorScheme.onSurface)
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(strings.aboutDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.height(12.dp))
                                     OutlinedButton(
-                                        onClick = { export.launch("Service-Links-Backup.json") },
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
+                                        onClick = { openUrl("https://buymeacoffee.com/billyj") },
+                                        shape = CircleShape,
+                                        border = BorderStroke(1.dp, Color(0xFFFFDD00)),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = Color(0xFFFFDD00).copy(alpha = 0.10f),
+                                            contentColor = Color(0xFFB8860B)
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        Icon(Icons.Default.FileDownload, null)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(strings.exportButton)
+                                        Text(strings.buyMeACoffee, fontWeight = FontWeight.SemiBold)
                                     }
-                                    OutlinedButton(
-                                        onClick = { import.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
-                                    ) {
-                                        Icon(Icons.Default.FileUpload, null)
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(strings.importButton)
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                Text(strings.backupFormatNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
-                        ) {
-                            Column(Modifier.padding(16.dp)) {
-                                Text(strings.aboutSectionTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                                Spacer(Modifier.height(4.dp))
-                                Text("${services.size} ${strings.servicesCountWord} · ${shortcuts.size} ${strings.appShortcutsCountWord}", color = MaterialTheme.colorScheme.onSurface)
-                                Spacer(Modifier.height(6.dp))
-                                Text(strings.aboutDescription, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Spacer(Modifier.height(12.dp))
-                                OutlinedButton(
-                                    onClick = { openUrl("https://buymeacoffee.com/billyj") },
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, Color(0xFFFFDD00)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFFFFDD00).copy(alpha = 0.10f),
-                                        contentColor = Color(0xFFB8860B)
-                                    ),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("☕  Buy me a coffee", fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -760,11 +866,53 @@ fun LinksApp() {
                 existing = editingService,
                 darkMode = darkMode,
                 strings = strings,
+                categories = serviceCategories,
                 onDismiss = { editorOpen = false },
                 onDelete = { deleteTarget = editingService; editorOpen = false },
                 onSave = { entry ->
                     saveServices(if (editingService == null) services + entry else services.map { if (it.id == entry.id) entry else it })
                     editorOpen = false
+                }
+            )
+        }
+
+        if (categoryManagerOpen) {
+            CategoryManagerDialog(
+                categories = categoryDraft,
+                strings = strings,
+                onDismiss = { categoryManagerOpen = false },
+                onEditCategory = { selected, current ->
+                    categoryDraft = current
+                    categoryEditing = selected
+                    categoryManagerOpen = false
+                    categoryEditorOpen = true
+                },
+                onSave = { updated ->
+                    val validIds = updated.map { it.id }.toSet()
+                    val fallbackId = updated.firstOrNull { it.id == "Other" }?.id ?: updated.firstOrNull()?.id ?: "Other"
+                    saveServices(services.map { if (it.category !in validIds) it.copy(category = fallbackId) else it })
+                    serviceCategories = updated
+                    categoryDraft = updated
+                    LinksRepository.saveCategories(prefs, updated)
+                    if (category !in validIds && category != "All") category = "All"
+                    categoryManagerOpen = false
+                }
+            )
+        }
+
+        if (categoryEditorOpen) {
+            CategoryEditorDialog(
+                category = categoryEditing,
+                strings = strings,
+                onDismiss = {
+                    categoryEditorOpen = false
+                    categoryManagerOpen = true
+                },
+                onSave = { updated ->
+                    categoryDraft = if (categoryEditing == null) categoryDraft + updated
+                        else categoryDraft.map { if (it.id == updated.id) updated else it }
+                    categoryEditorOpen = false
+                    categoryManagerOpen = true
                 }
             )
         }
@@ -787,10 +935,10 @@ fun LinksApp() {
         deleteTarget?.let { target ->
             AlertDialog(
                 onDismissRequest = { deleteTarget = null },
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 textContentColor = MaterialTheme.colorScheme.onSurface,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 title = { Text(strings.deleteServiceConfirmTitle.format(target.name), color = MaterialTheme.colorScheme.onSurface) },
                 text = { Text(strings.deleteServiceConfirmText, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                 confirmButton = {
@@ -806,9 +954,9 @@ fun LinksApp() {
                     ) { Text(strings.delete) }
                 },
                 dismissButton = {
-                    TextButton(
+                    OutlinedTextButton(
                         onClick = { deleteTarget = null },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ) { Text(strings.cancel) }
                 }
             )
@@ -822,10 +970,10 @@ fun LinksApp() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp),
-                containerColor = MaterialTheme.colorScheme.surface,
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 titleContentColor = MaterialTheme.colorScheme.onSurface,
                 textContentColor = MaterialTheme.colorScheme.onSurface,
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 title = { Text(strings.addAppShortcut, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface) },
                 text = {
                     Column(
@@ -833,13 +981,11 @@ fun LinksApp() {
                             .fillMaxWidth()
                             .heightIn(max = 540.dp)
                     ) {
-                        OutlinedTextField(
+                        SearchField(
                             value = appQuery,
                             onValueChange = { appQuery = it },
-                            placeholder = { Text(strings.searchInstalledApps) },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            placeholder = strings.searchInstalledApps,
+                            leadingIcon = Icons.Default.Search
                         )
                         Spacer(Modifier.height(8.dp))
                         if (isLoadingApps) {
@@ -869,9 +1015,9 @@ fun LinksApp() {
                     }
                 },
                 confirmButton = {
-                    TextButton(
+                    OutlinedTextButton(
                         onClick = { appPickerOpen = false },
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ) { Text(strings.close) }
                 }
             )
@@ -894,9 +1040,16 @@ private fun SettingSwitch(title: String, subtitle: String, checked: Boolean, onC
         Switch(
             checked = checked,
             onCheckedChange = onChange,
+            thumbContent = if (checked) {
+                { Icon(Icons.Default.Check, null, Modifier.size(SwitchDefaults.IconSize)) }
+            } else null,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.primary,
-                checkedTrackColor = MaterialTheme.colorScheme.secondaryContainer
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedIconColor = MaterialTheme.colorScheme.primary,
+                uncheckedThumbColor = MaterialTheme.colorScheme.outline,
+                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                uncheckedBorderColor = MaterialTheme.colorScheme.outline
             )
         )
     }

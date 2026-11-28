@@ -30,6 +30,8 @@ fun ServiceCard(
     colorLinks: Boolean,
     reorder: Boolean,
     strings: AppStrings = EnglishStrings,
+    categoryLabel: String = strings.formatCategory(service.category),
+    categoryColor: androidx.compose.ui.graphics.Color? = null,
     onOpen: (String) -> Unit,
     onEdit: () -> Unit,
     onMove: (Int) -> Unit
@@ -37,9 +39,8 @@ fun ServiceCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
             // Header Row: Squircle icon + Title/Subtitle + Category/Actions
@@ -53,14 +54,14 @@ fun ServiceCard(
                         .size(46.dp)
                         .background(
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(16.dp)
                         ),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = iconForService(service.icon, service.category),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -84,10 +85,10 @@ fun ServiceCard(
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = strings.formatCategory(service.category),
+                        text = categoryLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = categoryColor ?: MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     if (reorder) {
@@ -124,7 +125,7 @@ fun ServiceCard(
                     ) {
                         if (service.tailscale.isNotBlank()) {
                             LinkPill(
-                                label = "Tailscale",
+                                label = strings.pillTailscale,
                                 icon = Icons.Outlined.Shield,
                                 bgColor = if (colorLinks) LinkTail else MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = if (colorLinks) PillText else MaterialTheme.colorScheme.onSurface,
@@ -133,7 +134,7 @@ fun ServiceCard(
                         }
                         if (service.cloudflare.isNotBlank()) {
                             LinkPill(
-                                label = "Cloudflare",
+                                label = strings.pillCloudflare,
                                 icon = Icons.Outlined.Cloud,
                                 bgColor = if (colorLinks) LinkCloud else MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = if (colorLinks) PillText else MaterialTheme.colorScheme.onSurface,
@@ -142,7 +143,7 @@ fun ServiceCard(
                         }
                         if (service.lan.isNotBlank()) {
                             LinkPill(
-                                label = "LAN",
+                                label = strings.pillLan,
                                 icon = Icons.Default.Wifi,
                                 bgColor = if (colorLinks) LinkLan else MaterialTheme.colorScheme.surfaceVariant,
                                 contentColor = if (colorLinks) PillText else MaterialTheme.colorScheme.onSurface,
@@ -152,7 +153,7 @@ fun ServiceCard(
                         service.customLinks.forEach { custom ->
                             if (custom.url.isNotBlank()) {
                                 LinkPill(
-                                    label = custom.label.ifBlank { "Link" },
+                                    label = custom.label.ifBlank { strings.defaultLinkLabel },
                                     icon = Icons.Default.Language,
                                     bgColor = if (colorLinks) Sky400 else MaterialTheme.colorScheme.surfaceVariant,
                                     contentColor = if (colorLinks) PillText else MaterialTheme.colorScheme.onSurface,
@@ -164,9 +165,9 @@ fun ServiceCard(
                 } else {
                     // Expanded View: Full width rows with URLs
                     val links = listOf(
-                        Triple("Tailscale", service.tailscale, LinkTail),
-                        Triple("Cloudflare", service.cloudflare, LinkCloud),
-                        Triple("LAN", service.lan, LinkLan)
+                        Triple(strings.pillTailscale, service.tailscale, LinkTail),
+                        Triple(strings.pillCloudflare, service.cloudflare, LinkCloud),
+                        Triple(strings.pillLan, service.lan, LinkLan)
                     ) + service.customLinks.map { Triple(it.label, it.url, Sky400) }
 
                     links.filter { it.second.isNotBlank() }.forEach { (label, url, tint) ->
@@ -175,8 +176,8 @@ fun ServiceCard(
                             Modifier
                                 .fillMaxWidth()
                                 .background(
-                                    if (colorLinks) tint.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant,
-                                    RoundedCornerShape(12.dp)
+                                    if (colorLinks) tint.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    RoundedCornerShape(16.dp)
                                 )
                                 .clickable { onOpen(url) }
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -205,8 +206,8 @@ fun ServiceCard(
 fun iconForService(icon: String, category: String): ImageVector {
     if (icon.isNotBlank()) {
         // First: match directly against PresetAppIcons names (exact same mapping as the icon picker grid)
-        val preset = PresetAppIcons.firstOrNull { it.first.equals(icon.trim(), ignoreCase = true) }
-        if (preset != null) return preset.second
+        val preset = vectorForAppIconName(icon.trim())
+        if (preset != null) return preset
 
         // Fallback: loose keyword matching for legacy/free-text icon values
         when (icon.trim().lowercase()) {

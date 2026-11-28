@@ -4,15 +4,31 @@ import android.content.SharedPreferences
 import com.home.servicelinks.model.AppShortcut
 import com.home.servicelinks.model.CustomLink
 import com.home.servicelinks.model.ServiceEntry
+import com.home.servicelinks.model.ServiceCategory
+import com.home.servicelinks.model.DefaultServiceCategories
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONArray
 import org.json.JSONObject
+import android.util.Base64
+import java.io.File
 import java.util.UUID
+
+/** App settings stored in SharedPreferences. Nullable fields mean "not present in the backup". */
+data class BackupSettings(
+    val language: String? = null,
+    val theme: String? = null,
+    val compact: Boolean? = null,
+    val colorLinks: Boolean? = null,
+    val slideAnimation: Boolean? = null,
+    val dynamicColor: Boolean? = null
+)
 
 data class BackupResult(
     val services: List<ServiceEntry>,
-    val shortcuts: List<AppShortcut>
+    val shortcuts: List<AppShortcut>,
+    val categories: List<ServiceCategory> = emptyList(),
+    val settings: BackupSettings? = null
 )
 
 object LinksRepository {
@@ -22,6 +38,17 @@ object LinksRepository {
         isLenient = true
         prettyPrint = true
         encodeDefaults = true
+    }
+
+    fun loadCategories(prefs: SharedPreferences): List<ServiceCategory> {
+        val raw = prefs.getString("categories", null) ?: return DefaultServiceCategories
+        return runCatching { json.decodeFromString<List<ServiceCategory>>(raw) }
+            .getOrDefault(DefaultServiceCategories)
+            .ifEmpty { DefaultServiceCategories }
+    }
+
+    fun saveCategories(prefs: SharedPreferences, categories: List<ServiceCategory>) {
+        prefs.edit().putString("categories", json.encodeToString(categories)).apply()
     }
 
     fun loadServices(prefs: SharedPreferences): List<ServiceEntry> {
@@ -61,10 +88,42 @@ object LinksRepository {
         prefs.edit().putString("shortcuts", encoded).apply()
     }
 
-    fun exportBackupJson(services: List<ServiceEntry>, shortcuts: List<AppShortcut>): String {
+    fun exportBackupJson(
+        services: List<ServiceEntry>,
+        shortcuts: List<AppShortcut>,
+        categories: List<ServiceCategory> = emptyList(),
+        settings: BackupSettings? = null
+    ): String {
         val root = JSONObject()
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
+
+        // Settings (language, theme, compact cards, colour-coded links, tab animation)
+        if (settings != null) {
+            val so = JSONObject()
+            settings.language?.let { so.put("language", it) }
+            settings.theme?.let { so.put("theme", it) }
+            settings.compact?.let { so.put("compact", it) }
+            settings.colorLinks?.let { so.put("colorLinks", it) }
+            settings.slideAnimation?.let { so.put("slideAnimation", it) }
+            settings.dynamicColor?.let { so.put("dynamicColor", it) }
+            root.put("settings", so)
+        }
+
+        // Categories (id, names, colour)
+        if (categories.isNotEmpty()) {
+            val catArr = JSONArray()
+            categories.forEach { c ->
+                catArr.put(
+                    JSONObject()
+                        .put("id", c.id)
+                        .put("nameEn", c.nameEn)
+                        .put("namePl", c.namePl)
+                        .put("color", c.color)
+                )
+            }
+            root.put("categories", catArr)
+        }
 
         val arr = JSONArray()
         services.forEach { s ->
@@ -101,6 +160,11 @@ object LinksRepository {
             scObj.put("label", sc.label)
             if (!sc.customIconUri.isNullOrBlank()) {
                 scObj.put("customIconUri", sc.customIconUri)
+                // Embed the custom icon image itself so it survives reinstalls / other devices
+                runCatching {
+                    val f = File(sc.customIconUri)
+                    if (f.isFile) scObj.put("customIconData", Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))
+                }
             }
             if (!sc.customIconName.isNullOrBlank()) {
                 scObj.put("customIconName", sc.customIconName)
@@ -116,13 +180,19 @@ object LinksRepository {
         return exportBackupJson(list, emptyList())
     }
 
-    fun importBackupJson(raw: String): BackupResult {
+    /**
+     * @param iconsDir where embedded custom icon images are restored to (app private storage).
+     */
+    fun importBackupJson(raw: String, iconsDir: File? = null): BackupResult {
         val services = importServicesJson(raw)
         val shortcuts = mutableListOf<AppShortcut>()
+        val categories = mutableListOf<ServiceCategory>()
+        var settings: BackupSettings? = null
         val trimmed = raw.trim()
         if (trimmed.startsWith("{")) {
             runCatching {
                 val rootObj = JSONObject(trimmed)
+
                 val scArr = rootObj.optJSONArray("shortcuts") ?: rootObj.optJSONArray("appShortcuts")
                 if (scArr != null) {
                     for (i in 0 until scArr.length()) {
@@ -130,14 +200,51 @@ object LinksRepository {
                         val pkg = o.optString("packageName", o.optString("package", "")).trim()
                         if (pkg.isBlank()) continue
                         val label = o.optString("label", "").trim()
-                        val customUri = o.optString("customIconUri").takeIf { it.isNotBlank() }
+                        var customUri = o.optString("customIconUri").takeIf { it.isNotBlank() }
                         val customName = o.optString("customIconName").takeIf { it.isNotBlank() }
+                        val data = o.optString("customIconData").takeIf { it.isNotBlank() }
+                        if (data != null && iconsDir != null) {
+                            // Restore the embedded image into private storage
+                            customUri = runCatching {
+                                if (!iconsDir.exists()) iconsDir.mkdirs()
+                                val dest = File(iconsDir, pkg.replace(".", "_") + "_" + System.currentTimeMillis() + "_" + i + ".png")
+                                dest.writeBytes(Base64.decode(data, Base64.DEFAULT))
+                                dest.absolutePath
+                            }.getOrNull()
+                        } else if (customUri != null && !File(customUri).isFile) {
+                            customUri = null
+                        }
                         shortcuts.add(AppShortcut(pkg, label, customUri, customName))
                     }
                 }
+
+                val catArr = rootObj.optJSONArray("categories")
+                if (catArr != null) {
+                    for (i in 0 until catArr.length()) {
+                        val o = catArr.optJSONObject(i) ?: continue
+                        val id = o.optString("id").trim()
+                        if (id.isBlank()) continue
+                        val nameEn = o.optString("nameEn", id).ifBlank { id }
+                        val namePl = o.optString("namePl", nameEn).ifBlank { nameEn }
+                        val color = o.optString("color", "#38BDF8").ifBlank { "#38BDF8" }
+                        categories.add(ServiceCategory(id, nameEn, namePl, color))
+                    }
+                }
+
+                val so = rootObj.optJSONObject("settings")
+                if (so != null) {
+                    settings = BackupSettings(
+                        language = if (so.has("language")) so.optString("language") else null,
+                        theme = if (so.has("theme")) so.optString("theme") else null,
+                        compact = if (so.has("compact")) so.optBoolean("compact") else null,
+                        colorLinks = if (so.has("colorLinks")) so.optBoolean("colorLinks") else null,
+                        slideAnimation = if (so.has("slideAnimation")) so.optBoolean("slideAnimation") else null,
+                        dynamicColor = if (so.has("dynamicColor")) so.optBoolean("dynamicColor") else null
+                    )
+                }
             }
         }
-        return BackupResult(services, shortcuts)
+        return BackupResult(services, shortcuts, categories, settings)
     }
 
     /**

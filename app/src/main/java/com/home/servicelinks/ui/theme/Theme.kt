@@ -2,77 +2,161 @@ package com.home.servicelinks.ui.theme
 
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import android.os.Build
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Sky400,
-    onPrimary = Slate900,
-    background = Slate900,
-    surface = Slate800,
-    surfaceVariant = Color(0xFF26354B),
-    surfaceContainer = Slate800,
-    surfaceContainerHigh = Color(0xFF223046),
-    surfaceContainerHighest = Color(0xFF283852),
-    surfaceContainerLow = Slate850,
-    surfaceContainerLowest = Slate900,
-    outline = Slate700,
-    onSurface = Slate50,
-    onBackground = Slate50,
-    onSurfaceVariant = Slate400,
-    secondaryContainer = Sky900,
-    onSecondaryContainer = Sky400
+    primary = Blue500,
+    onPrimary = Blue950,
+    primaryContainer = Blue500,
+    onPrimaryContainer = Blue950,
+    secondary = Blue500,
+    onSecondary = Blue950,
+    secondaryContainer = Blue500,
+    onSecondaryContainer = Blue950,
+    tertiary = Amber300,
+    onTertiary = Amber900,
+    tertiaryContainer = Amber300,
+    onTertiaryContainer = Amber900,
+    background = DarkBackground,
+    onBackground = DarkOnSurface,
+    surface = DarkBackground,
+    onSurface = DarkOnSurface,
+    surfaceVariant = DarkContainerHigh,
+    onSurfaceVariant = DarkOnSurfaceVar,
+    surfaceContainerLowest = DarkContainerLowest,
+    surfaceContainerLow = DarkContainerLow,
+    surfaceContainer = DarkContainer,
+    surfaceContainerHigh = DarkContainerHigh,
+    surfaceContainerHighest = DarkContainerHighest,
+    surfaceTint = Blue500,
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineVariant,
+    inverseSurface = DarkOnSurface,
+    inverseOnSurface = DarkBackground,
+    inversePrimary = Blue700
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Sky600,
+    primary = Blue700,
     onPrimary = Color.White,
-    background = Color(0xFFF8FAFC),
-    surface = Color.White,
-    surfaceVariant = Color(0xFFF1F5F9),
-    surfaceContainer = Color.White,
-    surfaceContainerHigh = Color(0xFFF1F5F9),
-    surfaceContainerHighest = Color(0xFFE2E8F0),
-    surfaceContainerLow = Color(0xFFFAFAFA),
-    surfaceContainerLowest = Color.White,
-    outline = Color(0xFFCBD5E1),
-    onSurface = Slate900,
-    onBackground = Slate900,
-    onSurfaceVariant = Color(0xFF64748B),
-    secondaryContainer = Color(0xFFE0F2FE),
-    onSecondaryContainer = Sky600
+    primaryContainer = Blue500,
+    onPrimaryContainer = Blue950,
+    secondary = Blue700,
+    onSecondary = Color.White,
+    secondaryContainer = Blue500,
+    onSecondaryContainer = Blue950,
+    tertiary = AmberOnLight,
+    onTertiary = Color.White,
+    tertiaryContainer = Amber300,
+    onTertiaryContainer = Amber900,
+    background = LightBackground,
+    onBackground = LightOnSurface,
+    surface = LightBackground,
+    onSurface = LightOnSurface,
+    surfaceVariant = LightContainerHigh,
+    onSurfaceVariant = LightOnSurfaceVar,
+    surfaceContainerLowest = LightContainerLowest,
+    surfaceContainerLow = LightContainerLow,
+    surfaceContainer = LightContainer,
+    surfaceContainerHigh = LightContainerHigh,
+    surfaceContainerHighest = LightContainerHighest,
+    surfaceTint = Blue700,
+    outline = LightOutline,
+    outlineVariant = LightOutlineVariant,
+    inverseSurface = LightOnSurface,
+    inverseOnSurface = LightBackground,
+    inversePrimary = Blue500
 )
+
+// Material 3 (Expressive-leaning) shapes: generously rounded everywhere
+/** Single corner shape used by every input field: a full pill at the standard 56dp height (matches the sort button), still sensible when multi-line fields grow. */
+val FieldShape = RoundedCornerShape(28.dp)
+
+private val AppShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(36.dp)
+)
+
+private val base = Typography()
+private val AppTypography = Typography(
+    displaySmall = base.displaySmall.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+    headlineLarge = base.headlineLarge.copy(fontFamily = FontFamily.SansSerif, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp),
+    headlineMedium = TextStyle(
+        fontFamily = FontFamily.SansSerif,
+        fontWeight = FontWeight.ExtraBold,
+        fontSize = 28.sp,
+        lineHeight = 34.sp,
+        letterSpacing = (-0.8).sp
+    ),
+    headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.Bold),
+    titleLarge = base.titleLarge.copy(fontWeight = FontWeight.Bold),
+    titleMedium = base.titleMedium.copy(fontWeight = FontWeight.Bold),
+    titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+    labelLarge = base.labelLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp),
+    labelMedium = base.labelMedium.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.4.sp)
+)
+
+/** Lets nested themes (dialogs) inherit the app-wide Dynamic color choice. */
+val LocalDynamicColor = compositionLocalOf { false }
 
 @Composable
 fun LinksTheme(
     darkMode: String = "Dark",
+    dynamicColor: Boolean = LocalDynamicColor.current,
     content: @Composable () -> Unit
 ) {
     val isDark = darkMode == "Dark" || (darkMode == "System" && isSystemInDarkTheme())
-    val colorScheme = if (isDark) DarkColorScheme else LightColorScheme
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        isDark -> DarkColorScheme
+        else -> LightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             window.statusBarColor = colorScheme.background.toArgb()
-            window.navigationBarColor = colorScheme.surface.toArgb()
+            // Keep navigation transparent; MainActivity configures edge-to-edge.
             val controller = WindowCompat.getInsetsController(window, view)
-            // Forces status bar icons to WHITE when isDark is true
             controller.isAppearanceLightStatusBars = !isDark
             controller.isAppearanceLightNavigationBars = !isDark
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        content = content
-    )
+    CompositionLocalProvider(LocalDynamicColor provides dynamicColor) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            shapes = AppShapes,
+            typography = AppTypography,
+            content = content
+        )
+    }
 }

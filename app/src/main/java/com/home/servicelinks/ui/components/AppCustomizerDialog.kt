@@ -1,5 +1,7 @@
 package com.home.servicelinks.ui.components
 
+import com.home.servicelinks.ui.theme.FieldShape
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -12,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -66,9 +69,13 @@ val PresetAppIcons = listOf(
     "Chat" to Icons.Default.Chat
 )
 
+private val PresetIconByName: Map<String, ImageVector> by lazy {
+    PresetAppIcons.associate { it.first.lowercase() to it.second }
+}
+
 fun vectorForAppIconName(name: String?): ImageVector? {
     if (name == null) return null
-    return PresetAppIcons.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
+    return PresetIconByName[name.lowercase()]
         ?: when (name.lowercase()) {
             "vpn", "vpnlock", "tunnel", "wireguard" -> Icons.Default.VpnLock
             "cloud" -> Icons.Default.Cloud
@@ -126,10 +133,10 @@ fun AppCustomizerDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp),
-            containerColor = MaterialTheme.colorScheme.surface,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             titleContentColor = MaterialTheme.colorScheme.onSurface,
             textContentColor = MaterialTheme.colorScheme.onSurface,
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(28.dp),
             title = {
                 Text(
                     strings.customizeAppTitle,
@@ -156,51 +163,20 @@ fun AppCustomizerDialog(
                             onValueChange = { label = it },
                             label = { Text(strings.displayNameLabel) },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = FieldShape,
                             colors = fieldColors,
                             modifier = Modifier.weight(1f)
                         )
                         // Live Icon Preview
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MaterialTheme.colorScheme.secondaryContainer),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (customIconUri != null) {
-                                val bitmap = remember(customIconUri) {
-                                    BitmapFactory.decodeFile(customIconUri)
-                                }
-                                if (bitmap != null) {
-                                    Image(
-                                        bitmap = bitmap.asImageBitmap(),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                } else {
-                                    Icon(Icons.Default.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                                }
-                            } else if (selectedPresetName != null) {
-                                val vector = vectorForAppIconName(selectedPresetName)
-                                if (vector != null) {
-                                    Icon(vector, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                                } else {
-                                    Icon(Icons.Default.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                                }
-                            } else {
-                                val pm = context.packageManager
-                                val drawable = remember { runCatching { pm.getApplicationIcon(shortcut.packageName) }.getOrNull() }
-                                if (drawable != null) {
-                                    AndroidView(
-                                        factory = { android.widget.ImageView(it).apply { setImageDrawable(drawable) } },
-                                        modifier = Modifier.size(44.dp)
-                                    )
-                                } else {
-                                    Icon(Icons.Default.Android, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
-                                }
-                            }
-                        }
+                        AppShortcutIcon(
+                            packageName = shortcut.packageName,
+                            customIconUri = customIconUri,
+                            presetName = selectedPresetName,
+                            boxSize = 56.dp,
+                            cornerRadius = 18.dp,
+                            glyphSize = 32.dp,
+                            imageSize = 44.dp
+                        )
                     }
 
                     Text(
@@ -217,7 +193,7 @@ fun AppCustomizerDialog(
                         OutlinedButton(
                             onClick = { imagePicker.launch("image/*") },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                         ) {
@@ -232,7 +208,7 @@ fun AppCustomizerDialog(
                                 selectedPresetName = null
                             },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp),
+                            shape = CircleShape,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)
                         ) {
@@ -261,10 +237,10 @@ fun AppCustomizerDialog(
                                         modifier = Modifier
                                             .weight(1f)
                                             .aspectRatio(1f)
-                                            .clip(RoundedCornerShape(12.dp))
+                                            .clip(RoundedCornerShape(16.dp))
                                             .background(
-                                                if (isSelected) MaterialTheme.colorScheme.primary
-                                                else MaterialTheme.colorScheme.surfaceVariant
+                                                if (isSelected) MaterialTheme.colorScheme.secondaryContainer
+                                                else MaterialTheme.colorScheme.surfaceContainerHighest
                                             )
                                             .clickable {
                                                 selectedPresetName = pName
@@ -275,7 +251,7 @@ fun AppCustomizerDialog(
                                         Icon(
                                             imageVector = iconVector,
                                             contentDescription = pName,
-                                            tint = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
@@ -294,17 +270,17 @@ fun AppCustomizerDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (onDelete != null) {
-                        TextButton(
+                        OutlinedTextButton(
                             onClick = { onDelete(); onDismiss() },
-                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                            contentColor = MaterialTheme.colorScheme.error
                         ) {
                             Text(strings.delete)
                         }
                     }
                     Spacer(Modifier.weight(1f))
-                    TextButton(
+                    OutlinedTextButton(
                         onClick = onDismiss,
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
                     ) {
                         Text(strings.cancel)
                     }
@@ -319,9 +295,10 @@ fun AppCustomizerDialog(
                                 )
                             )
                         },
+                        shape = CircleShape,
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer
                         )
                     ) {
                         Text(strings.save)
