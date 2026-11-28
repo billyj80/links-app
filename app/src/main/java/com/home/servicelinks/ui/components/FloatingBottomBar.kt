@@ -53,24 +53,19 @@ fun FloatingBottomBar(
         val horizontalPadding = 6.dp
         val verticalPadding = 6.dp
         val innerWidth = dockMaxWidth - (horizontalPadding * 2)
-        val tabWidth = innerWidth / items.size
-        val bubbleExtra = 28.dp
-        val bubbleWidth = tabWidth + bubbleExtra
-
-        val animatedIndicatorOffset by animateDpAsState(
-            targetValue = (tabWidth - bubbleExtra / 2) * currentTab,
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-            label = "floatingBarTabSlide"
+        val evenWidth = innerWidth / items.size
+        // Active tab grows wider; the other tabs shrink to make room.
+        val activeWidth = evenWidth + 44.dp
+        val inactiveWidth = (innerWidth - activeWidth) / (items.size - 1)
+        val widthSpec = spring<androidx.compose.ui.unit.Dp>(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow
         )
 
-        val centerIconOffset by animateDpAsState(
-            targetValue = when (currentTab) {
-                0 -> 8.dp
-                2 -> (-8).dp
-                else -> 0.dp
-            },
-            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-            label = "centerIconNudge"
+        val animatedIndicatorOffset by animateDpAsState(
+            targetValue = inactiveWidth * currentTab,
+            animationSpec = widthSpec,
+            label = "floatingBarTabSlide"
         )
 
         Surface(
@@ -89,7 +84,7 @@ fun FloatingBottomBar(
                 Box(
                     modifier = Modifier
                         .offset(x = animatedIndicatorOffset)
-                        .width(bubbleWidth)
+                        .width(activeWidth)
                         .fillMaxHeight()
                         .clip(CircleShape)
                         .background(MaterialTheme.colorScheme.secondaryContainer)
@@ -104,20 +99,15 @@ fun FloatingBottomBar(
                         val contentColor = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
                                            else MaterialTheme.colorScheme.onSurfaceVariant
 
-                        val selectedShift by animateDpAsState(
-                            targetValue = when {
-                                !selected -> 0.dp
-                                index == 0 -> bubbleExtra / 2
-                                index == 2 -> -bubbleExtra / 2
-                                else -> 0.dp
-                            },
-                            animationSpec = spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
-                            label = "selectedContentShift"
+                        val tabW by animateDpAsState(
+                            targetValue = if (selected) activeWidth else inactiveWidth,
+                            animationSpec = widthSpec,
+                            label = "tabWidth"
                         )
 
                         Box(
                             modifier = Modifier
-                                .width(tabWidth)
+                                .width(tabW)
                                 .fillMaxHeight()
                                 .clip(CircleShape)
                                 .clickable(
@@ -128,7 +118,6 @@ fun FloatingBottomBar(
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
-                                modifier = Modifier.offset(x = if (index == 1) centerIconOffset else selectedShift),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {

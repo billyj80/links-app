@@ -27,14 +27,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Blue500,
-    onPrimary = Blue950,
-    primaryContainer = Blue500,
-    onPrimaryContainer = Blue950,
-    secondary = Blue500,
-    onSecondary = Blue950,
-    secondaryContainer = Blue500,
-    onSecondaryContainer = Blue950,
+    primary = DarkPrimary,
+    onPrimary = DarkOnPrimary,
+    primaryContainer = DarkSecondaryContainer,
+    onPrimaryContainer = DarkOnSecondaryContainer,
+    secondary = DarkPrimary,
+    onSecondary = DarkOnPrimary,
+    secondaryContainer = DarkSecondaryContainer,
+    onSecondaryContainer = DarkOnSecondaryContainer,
     tertiary = Amber300,
     onTertiary = Amber900,
     tertiaryContainer = Amber300,
@@ -50,23 +50,23 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainer = DarkContainer,
     surfaceContainerHigh = DarkContainerHigh,
     surfaceContainerHighest = DarkContainerHighest,
-    surfaceTint = Blue500,
+    surfaceTint = DarkPrimary,
     outline = DarkOutline,
     outlineVariant = DarkOutlineVariant,
     inverseSurface = DarkOnSurface,
     inverseOnSurface = DarkBackground,
-    inversePrimary = Blue700
+    inversePrimary = LightPrimary
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = Blue700,
-    onPrimary = Color.White,
-    primaryContainer = Blue500,
-    onPrimaryContainer = Blue950,
-    secondary = Blue700,
-    onSecondary = Color.White,
-    secondaryContainer = Blue500,
-    onSecondaryContainer = Blue950,
+    primary = LightPrimary,
+    onPrimary = LightOnPrimary,
+    primaryContainer = LightSecondaryContainer,
+    onPrimaryContainer = LightOnSecondaryContainer,
+    secondary = LightPrimary,
+    onSecondary = LightOnPrimary,
+    secondaryContainer = LightSecondaryContainer,
+    onSecondaryContainer = LightOnSecondaryContainer,
     tertiary = AmberOnLight,
     onTertiary = Color.White,
     tertiaryContainer = Amber300,
@@ -82,12 +82,12 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainer = LightContainer,
     surfaceContainerHigh = LightContainerHigh,
     surfaceContainerHighest = LightContainerHighest,
-    surfaceTint = Blue700,
+    surfaceTint = LightPrimary,
     outline = LightOutline,
     outlineVariant = LightOutlineVariant,
     inverseSurface = LightOnSurface,
     inverseOnSurface = LightBackground,
-    inversePrimary = Blue500
+    inversePrimary = DarkPrimary
 )
 
 // Material 3 (Expressive-leaning) shapes: generously rounded everywhere
