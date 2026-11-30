@@ -2,44 +2,36 @@ package com.home.servicelinks.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// ── Palette sampled from the in-app screenshots (indigo / blue) ────────────
+// ── Palette sampled from the reference screenshots ─────────────────────────
 // Light
-val LightBackground      = Color(0xFFF7F5FF)
+val LightBackground      = Color(0xFFF6F6FF)
 val LightContainerLowest = Color(0xFFFFFFFF)
-val LightContainerLow    = Color(0xFFEEEFFF)
-val LightContainer       = Color(0xFFE5E6FF)
-val LightContainerHigh   = Color(0xFFDEE0FF)
-val LightContainerHighest= Color(0xFFD7DAFF)
-val LightOnSurface       = Color(0xFF262C51)
-val LightOnSurfaceVar    = Color(0xFF535981)
-val LightOutline         = Color(0xFF6E749E)
-val LightOutlineVariant  = Color(0xFFA6AACE)
+val LightContainerLow    = Color(0xFFEDEFFF)
+val LightContainer       = Color(0xFFE2E7FF)
+val LightContainerHigh   = Color(0xFFDAE2FF)
+val LightContainerHighest= Color(0xFFD0D9FA)
+val LightOnSurface       = Color(0xFF1F2D51)
+val LightOnSurfaceVar    = Color(0xFF4D5B81)
+val LightOutline         = Color(0xFF68769E)
+val LightOutlineVariant  = Color(0xFF9EACD7)
 
 // Dark
-val DarkBackground       = Color(0xFF040A2F)
-val DarkContainerLowest  = Color(0xFF02072A)
-val DarkContainerLow     = Color(0xFF080F3A)
-val DarkContainer        = Color(0xFF0C1542)
-val DarkContainerHigh    = Color(0xFF121B4C)
-val DarkContainerHighest = Color(0xFF172156)
-val DarkOnSurface        = Color(0xFFE2E3FF)
-val DarkOnSurfaceVar     = Color(0xFFA3A8D5)
-val DarkOutline          = Color(0xFF6D739D)
-val DarkOutlineVariant   = Color(0xFF404775)
+val DarkBackground       = Color(0xFF000C2C)
+val DarkContainerLowest  = Color(0xFF000822)
+val DarkContainerLow     = Color(0xFF00123A)
+val DarkContainer        = Color(0xFF011742)
+val DarkContainerHigh    = Color(0xFF051D4B)
+val DarkContainerHighest = Color(0xFF0B2557)
+val DarkOnSurface        = Color(0xFFDEE5FF)
+val DarkOnSurfaceVar     = Color(0xFF9CAAD5)
+val DarkOutline          = Color(0xFF6D7DA8)
+val DarkOutlineVariant   = Color(0xFF39476C)
 
-// Primary / selected-state accents
-val LightPrimary            = Color(0xFF0055C6)
-val LightOnPrimary          = Color(0xFFF0F2FF)
-val LightSecondaryContainer = Color(0xFFC9CFFF) // nav pill, icon tiles, Save buttons
-val LightOnSecondaryContainer = Color(0xFF2A3CA2)
-
-val DarkPrimary             = Color(0xFF8AACFF)
-val DarkOnPrimary           = Color(0xFF002B6B)
-val DarkSecondaryContainer  = Color(0xFF293CA1) // nav pill, icon tiles, Save buttons
-val DarkOnSecondaryContainer= Color(0xFFC7CDFF)
-
-// Tertiary (yellow)
-val Amber300     = Color(0xFFFFD27A)
+// Accents (shared)
+val Blue500      = Color(0xFF5DA2FF) // selected chip / nav indicator / icon squircle
+val Blue700      = Color(0xFF005BAC) // light-theme primary
+val Blue950      = Color(0xFF002348) // content on Blue500
+val Amber300     = Color(0xFFFFD27A) // tertiary (yellow buttons)
 val Amber900     = Color(0xFF4A3500)
 val AmberOnLight = Color(0xFF7A5900)
 

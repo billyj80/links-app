@@ -1,5 +1,6 @@
 package com.home.servicelinks
 
+
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.BitmapFactory
@@ -21,10 +22,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -43,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +71,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    @Suppress("DEPRECATION") // Required for transparent system bars on pre-Android 15 devices.
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -97,6 +105,7 @@ private fun AnimatedContentTransitionScope<Int>.tabTransition(slide: Boolean): C
         EnterTransition.None togetherWith ExitTransition.None
     }
 
+@Suppress("DEPRECATION") // Legacy navigation-bar colour fallback is retained for older Android versions.
 @Composable
 fun LinksApp() {
     val context = LocalContext.current
@@ -128,6 +137,12 @@ fun LinksApp() {
     var colorLinks by remember { mutableStateOf(prefs.getBoolean("colorLinks", true)) }
     var dynamicColor by remember { mutableStateOf(prefs.getBoolean("dynamicColor", false)) }
     var slideAnimation by remember { mutableStateOf(prefs.getBoolean("slideAnimation", false)) }
+    var hideNavigationBar by remember { mutableStateOf(prefs.getBoolean("hideNavigationBar", false)) }
+    var navigationBarHidden by remember { mutableStateOf(false) }
+
+    LaunchedEffect(hideNavigationBar) {
+        if (!hideNavigationBar) navigationBarHidden = false
+    }
 
     // Reorder state for Services and Apps tabs
     var reorderServices by remember { mutableStateOf(false) }
@@ -208,7 +223,7 @@ fun LinksApp() {
         }
     } }
 
-    val isDark = darkMode == "Dark" || (darkMode == "System" && isSystemInDarkTheme())
+    val isDark = darkMode == "Dark" || darkMode == "Navy" || (darkMode == "System" && isSystemInDarkTheme())
 
     // Keep the gesture handle legible in both app themes without adding a
     // background behind the system navigation area.
@@ -402,6 +417,27 @@ fun LinksApp() {
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = padding.calculateTopPadding())
+                    .pointerInput(hideNavigationBar) {
+                        if (hideNavigationBar) {
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                var totalY = 0f
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    if (change.pressed) {
+                                        totalY += change.position.y - change.previousPosition.y
+                                    } else {
+                                        when {
+                                            totalY < -50f -> navigationBarHidden = true
+                                            totalY > 50f -> navigationBarHidden = false
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                    }
             ) {
                 AnimatedContent(
                     targetState = tab,
@@ -439,7 +475,7 @@ fun LinksApp() {
                                 }
                             } else {
                                 LazyColumn(
-                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 120.dp),
+                                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = if (navigationBarHidden) 32.dp else 106.dp),
                                     verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
@@ -493,7 +529,7 @@ fun LinksApp() {
                                 }
                             } else {
                                 LazyColumn(
-                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 120.dp),
+                                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = if (navigationBarHidden) 32.dp else 106.dp),
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                     modifier = Modifier.fillMaxSize()
                                 ) {
@@ -564,7 +600,7 @@ fun LinksApp() {
                             Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 120.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = if (navigationBarHidden) 32.dp else 106.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             // Language Selection Card
@@ -639,7 +675,8 @@ fun LinksApp() {
                                     val themeOptions = listOf(
                                         "System" to strings.themeFollowSystem,
                                         "Light" to strings.themeLight,
-                                        "Dark" to strings.themeDark
+                                        "Dark" to strings.themeDark,
+                                        "Navy" to strings.themeNavy
                                     )
                                     themeOptions.forEach { (key, label) ->
                                         Row(
@@ -674,6 +711,11 @@ fun LinksApp() {
                                     SettingSwitch(strings.tabAnimationTitle, strings.tabAnimationSubtitle, slideAnimation) {
                                         slideAnimation = it
                                         prefs.edit().putBoolean("slideAnimation", it).apply()
+                                    }
+                                    SettingSwitch(strings.hideNavigationBarTitle, strings.hideNavigationBarSubtitle, hideNavigationBar) {
+                                        hideNavigationBar = it
+                                        navigationBarHidden = false
+                                        prefs.edit().putBoolean("hideNavigationBar", it).apply()
                                     }
                                 }
                             }
@@ -739,7 +781,8 @@ fun LinksApp() {
                                                         compact = compact,
                                                         colorLinks = colorLinks,
                                                         slideAnimation = slideAnimation,
-                                                        dynamicColor = dynamicColor
+                                                        dynamicColor = dynamicColor,
+                                                        hideNavigationBar = hideNavigationBar
                                                     )
                                                 )
                                             )
@@ -770,11 +813,16 @@ fun LinksApp() {
                                             backupResult.settings?.let { st ->
                                                 val ed = prefs.edit()
                                                 st.language?.takeIf { it.isNotBlank() }?.let { language = it; ed.putString("language", it) }
-                                                st.theme?.takeIf { it in listOf("System", "Light", "Dark") }?.let { darkMode = it; ed.putString("theme", it) }
+                                                st.theme?.takeIf { it in listOf("System", "Light", "Dark", "Navy") }?.let { darkMode = it; ed.putString("theme", it) }
                                                 st.compact?.let { compact = it; ed.putBoolean("compact", it) }
                                                 st.colorLinks?.let { colorLinks = it; ed.putBoolean("colorLinks", it) }
                                                 st.dynamicColor?.let { dynamicColor = it; ed.putBoolean("dynamicColor", it) }
                                                 st.slideAnimation?.let { slideAnimation = it; ed.putBoolean("slideAnimation", it) }
+                                                st.hideNavigationBar?.let {
+                                                    hideNavigationBar = it
+                                                    navigationBarHidden = false
+                                                    ed.putBoolean("hideNavigationBar", it)
+                                                }
                                                 ed.apply()
                                             }
                                             backupResult
@@ -848,6 +896,13 @@ fun LinksApp() {
                 }
 
                 // Floating bar overlays on top of the list with no solid background underneath
+                // HomeBills-style slide-under animation: the bar moves below the screen
+                // while the scrollable content reclaims its bottom spacing.
+                val navigationBarOffset by animateDpAsState(
+                    targetValue = if (navigationBarHidden) 96.dp else 0.dp,
+                    animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+                    label = "floating-nav-under-slide"
+                )
                 FloatingBottomBar(
                     currentTab = tab,
                     onTabSelected = { tab = it },
@@ -855,7 +910,8 @@ fun LinksApp() {
                     labelLinks = strings.tabLinks,
                     labelApps = strings.tabApps,
                     labelSettings = strings.tabSettings,
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    bottomPadding = if (hideNavigationBar) 32.dp else 32.dp,
+                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = navigationBarOffset)
                 )
             }
         }

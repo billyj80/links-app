@@ -1,6 +1,6 @@
 package com.home.servicelinks.ui.components
 
-import com.home.servicelinks.ui.theme.FieldShape
+import com.home.servicelinks.ui.theme.AppFieldShape
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -68,7 +68,7 @@ fun SearchField(
                         isError = false,
                         interactionSource = interaction,
                         colors = colors,
-                        shape = FieldShape
+                        shape = AppFieldShape
                     )
                 }
             )

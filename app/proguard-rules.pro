@@ -1,16 +1,4 @@
-# Keep Kotlin serialization
--keepattributes *Annotation*, InnerClasses
--dontnote kotlinx.serialization.AnnotationsKt
--keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
--keepclasseswithmembers class kotlinx.serialization.json.** { kotlinx.serialization.KSerializer serializer(...); }
-
-# Keep data model classes used with kotlinx.serialization
--keep class com.home.servicelinks.model.** { *; }
--keep class com.home.servicelinks.data.** { *; }
-
-# Compose
--keep class androidx.compose.** { *; }
--dontwarn androidx.compose.**
-
-# Activity
--keep class com.home.servicelinks.MainActivity { *; }
+# Intentionally minimal.
+# Kotlin serialization 1.8.0 supplies consumer rules for generated serializers.
+# Avoid blanket keep rules for androidx.compose, MainActivity, or the whole data
+# package: those prevent R8 from removing unused Compose code and icon vectors.

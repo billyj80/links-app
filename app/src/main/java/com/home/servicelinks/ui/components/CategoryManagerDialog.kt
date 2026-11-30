@@ -1,6 +1,6 @@
 package com.home.servicelinks.ui.components
 
-import com.home.servicelinks.ui.theme.FieldShape
+import com.home.servicelinks.ui.theme.AppFieldShape
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -128,9 +128,9 @@ fun CategoryEditorDialog(
         },
         text = {
             Column(Modifier.fillMaxWidth()) {
-                OutlinedTextField(nameEn, { nameEn = it }, label = { Text(strings.englishNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = FieldShape)
+                OutlinedTextField(nameEn, { nameEn = it }, label = { Text(strings.englishNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = AppFieldShape)
                 Spacer(Modifier.height(7.dp))
-                OutlinedTextField(namePl, { namePl = it }, label = { Text(strings.polishNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = FieldShape)
+                OutlinedTextField(namePl, { namePl = it }, label = { Text(strings.polishNameLabel) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = AppFieldShape)
                 Spacer(Modifier.height(10.dp))
                 Text(strings.colourLabel, style = MaterialTheme.typography.labelLarge)
                 Spacer(Modifier.height(8.dp))

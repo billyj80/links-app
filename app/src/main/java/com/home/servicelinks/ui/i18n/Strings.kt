@@ -69,6 +69,7 @@ data class AppStrings(
     val themeFollowSystem: String,
     val themeLight: String,
     val themeDark: String,
+    val themeNavy: String,
     val serviceListSectionTitle: String,
     val compactCardsTitle: String,
     val compactCardsSubtitle: String,
@@ -120,7 +121,9 @@ data class AppStrings(
     val tabAnimationSubtitle: String,
     val dynamicColorTitle: String,
     val dynamicColorSubtitle: String,
-    val backupImportSuccessFull: String
+    val backupImportSuccessFull: String,
+    val hideNavigationBarTitle: String,
+    val hideNavigationBarSubtitle: String
 ) {
     fun formatCategory(rawCategory: String): String {
         return when (rawCategory.trim().lowercase()) {
@@ -213,6 +216,7 @@ val EnglishStrings = AppStrings(
     themeFollowSystem = "Follow system settings",
     themeLight = "Light theme",
     themeDark = "Dark theme",
+    themeNavy = "Navy dark theme",
     serviceListSectionTitle = "Service list",
     compactCardsTitle = "Compact service cards",
     compactCardsSubtitle = "Show pill badges in screenshot style.",
@@ -264,7 +268,9 @@ val EnglishStrings = AppStrings(
     tabAnimationSubtitle = "Add extra sideways slide with smooth glide.",
     dynamicColorTitle = "Dynamic color",
     dynamicColorSubtitle = "Use colors from your wallpaper.\n(Material You, Android 12+)",
-    backupImportSuccessFull = "Backup restored: %d services, %d app shortcuts, %d categories."
+    backupImportSuccessFull = "Backup restored: %d services, %d app shortcuts, %d categories.",
+    hideNavigationBarTitle = "Hide navigation bar",
+    hideNavigationBarSubtitle = "Swipe up to hide the floating bar and swipe down to show it."
 )
 
 val PolishStrings = AppStrings(
@@ -336,6 +342,7 @@ val PolishStrings = AppStrings(
     themeFollowSystem = "Zgodnie z ustawieniami systemu",
     themeLight = "Jasny motyw",
     themeDark = "Ciemny motyw",
+    themeNavy = "Granatowy ciemny motyw",
     serviceListSectionTitle = "Lista usług",
     compactCardsTitle = "Kompaktowe karty usług",
     compactCardsSubtitle = "Pigułkowy styl plakietek połączeń.",
@@ -387,7 +394,9 @@ val PolishStrings = AppStrings(
     tabAnimationSubtitle = "Włącz przesuwanie z płynnym ruchem.",
     dynamicColorTitle = "Kolory dynamiczne",
     dynamicColorSubtitle = "Używaj kolorów z tapety.\n(Material You, Android 12+)",
-    backupImportSuccessFull = "Przywrócono kopię: %d usług, %d skrótów do aplikacji, %d kategorii."
+    backupImportSuccessFull = "Przywrócono kopię: %d usług, %d skrótów do aplikacji, %d kategorii.",
+    hideNavigationBarTitle = "Ukryj pasek nawigacji",
+    hideNavigationBarSubtitle = "Przesuń w górę, aby ukryć pasek, i w dół, aby go ponownie pokazać."
 )
 
 fun getAppStrings(language: String): AppStrings {

@@ -1,6 +1,6 @@
 package com.home.servicelinks.ui.components
 
-import com.home.servicelinks.ui.theme.FieldShape
+import com.home.servicelinks.ui.theme.AppFieldShape
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -111,7 +111,7 @@ fun ServiceEditorDialog(
                         label = { Text(strings.serviceNameLabel) },
                         singleLine = true,
                         isError = nameError,
-                        shape = FieldShape,
+                        shape = AppFieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -127,7 +127,7 @@ fun ServiceEditorDialog(
                         value = desc,
                         onValueChange = { desc = it },
                         label = { Text(strings.descriptionLabel) },
-                        shape = FieldShape,
+                        shape = AppFieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -135,7 +135,7 @@ fun ServiceEditorDialog(
                     Box {
                         OutlinedButton(
                             onClick = { catMenuOpen = true },
-                            shape = FieldShape,
+                            shape = AppFieldShape,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = MaterialTheme.colorScheme.onSurface
@@ -230,7 +230,7 @@ fun ServiceEditorDialog(
                         placeholder = { Text(strings.tailscalePlaceholder) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = FieldShape,
+                        shape = AppFieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -242,7 +242,7 @@ fun ServiceEditorDialog(
                         placeholder = { Text(strings.cloudflarePlaceholder) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = FieldShape,
+                        shape = AppFieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -254,7 +254,7 @@ fun ServiceEditorDialog(
                         placeholder = { Text(strings.lanPlaceholder) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = FieldShape,
+                        shape = AppFieldShape,
                         colors = fieldColors,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -303,7 +303,7 @@ fun ServiceEditorDialog(
                                     },
                                     label = { Text(strings.customLinkLabel) },
                                     singleLine = true,
-                                    shape = FieldShape,
+                                    shape = AppFieldShape,
                                     colors = fieldColors,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -315,7 +315,7 @@ fun ServiceEditorDialog(
                                     label = { Text(strings.customLinkUrl) },
                                     singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                                    shape = FieldShape,
+                                    shape = AppFieldShape,
                                     colors = fieldColors,
                                     modifier = Modifier.fillMaxWidth()
                                 )

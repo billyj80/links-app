@@ -1,6 +1,6 @@
 package com.home.servicelinks.ui.components
 
-import com.home.servicelinks.ui.theme.FieldShape
+import com.home.servicelinks.ui.theme.AppFieldShape
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -52,7 +54,7 @@ val PresetAppIcons = listOf(
     "Share" to Icons.Default.Share,
     "Sync" to Icons.Default.Sync,
     "File" to Icons.Default.Description,
-    "Notes" to Icons.Default.Notes,
+    "Notes" to Icons.AutoMirrored.Filled.Notes,
 
     // Row 3: Media & Entertainment
     "Media" to Icons.Default.PlayCircle,
@@ -66,7 +68,7 @@ val PresetAppIcons = listOf(
     "Key" to Icons.Default.VpnKey,
     "Terminal" to Icons.Default.Code,
     "Manager" to Icons.Default.TaskAlt,
-    "Chat" to Icons.Default.Chat
+    "Chat" to Icons.AutoMirrored.Filled.Chat
 )
 
 private val PresetIconByName: Map<String, ImageVector> by lazy {
@@ -80,7 +82,7 @@ fun vectorForAppIconName(name: String?): ImageVector? {
             "vpn", "vpnlock", "tunnel", "wireguard" -> Icons.Default.VpnLock
             "cloud" -> Icons.Default.Cloud
             "gallery", "photos", "photo" -> Icons.Default.PhotoLibrary
-            "note", "notes" -> Icons.Default.Notes
+            "note", "notes" -> Icons.AutoMirrored.Filled.Notes
             "book", "books", "bookmark" -> Icons.Default.Bookmark
             "manager", "admin", "task" -> Icons.Default.TaskAlt
             "video", "movie", "film" -> Icons.Default.Movie
@@ -163,7 +165,7 @@ fun AppCustomizerDialog(
                             onValueChange = { label = it },
                             label = { Text(strings.displayNameLabel) },
                             singleLine = true,
-                            shape = FieldShape,
+                            shape = AppFieldShape,
                             colors = fieldColors,
                             modifier = Modifier.weight(1f)
                         )

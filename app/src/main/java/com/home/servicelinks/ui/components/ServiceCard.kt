@@ -8,6 +8,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.automirrored.filled.Notes
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Shield
@@ -184,7 +187,7 @@ fun ServiceCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                Icons.Default.OpenInNew,
+                                Icons.AutoMirrored.Filled.OpenInNew,
                                 null,
                                 tint = if (colorLinks) tint else MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp)
@@ -222,11 +225,11 @@ fun iconForService(icon: String, category: String): ImageVector {
             "terminal", "code", "dev"                 -> return Icons.Default.Code
             "storage", "folder"                       -> return Icons.Default.Folder
             "bookmark", "book", "books", "read"       -> return Icons.Default.Bookmark
-            "chat", "communication", "message"        -> return Icons.Default.Chat
+            "chat", "communication", "message"        -> return Icons.AutoMirrored.Filled.Chat
             "home"                                    -> return Icons.Default.Home
             "cloud"                                   -> return Icons.Default.Cloud
             "gallery", "photo", "photos", "image"     -> return Icons.Default.PhotoLibrary
-            "notes", "note"                           -> return Icons.Default.Notes
+            "notes", "note"                           -> return Icons.AutoMirrored.Filled.Notes
             "manager", "admin", "task"                -> return Icons.Default.TaskAlt
             "video", "movie", "film"                  -> return Icons.Default.Movie
             "share", "filesharing", "shared"          -> return Icons.Default.Share
@@ -247,7 +250,7 @@ fun iconForCategory(c: String): ImageVector = when (c) {
     "Network" -> Icons.Default.Wifi
     "Security" -> Icons.Default.Shield
     "Automation" -> Icons.Default.Memory
-    "Communication" -> Icons.Default.Chat
+    "Communication" -> Icons.AutoMirrored.Filled.Chat
     "Database" -> Icons.Default.Storage
     "Server" -> Icons.Default.Dns
     else -> Icons.Default.Dns

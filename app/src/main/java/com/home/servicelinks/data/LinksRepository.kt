@@ -21,7 +21,8 @@ data class BackupSettings(
     val compact: Boolean? = null,
     val colorLinks: Boolean? = null,
     val slideAnimation: Boolean? = null,
-    val dynamicColor: Boolean? = null
+    val dynamicColor: Boolean? = null,
+    val hideNavigationBar: Boolean? = null
 )
 
 data class BackupResult(
@@ -107,6 +108,7 @@ object LinksRepository {
             settings.colorLinks?.let { so.put("colorLinks", it) }
             settings.slideAnimation?.let { so.put("slideAnimation", it) }
             settings.dynamicColor?.let { so.put("dynamicColor", it) }
+            settings.hideNavigationBar?.let { so.put("hideNavigationBar", it) }
             root.put("settings", so)
         }
 
@@ -239,7 +241,8 @@ object LinksRepository {
                         compact = if (so.has("compact")) so.optBoolean("compact") else null,
                         colorLinks = if (so.has("colorLinks")) so.optBoolean("colorLinks") else null,
                         slideAnimation = if (so.has("slideAnimation")) so.optBoolean("slideAnimation") else null,
-                        dynamicColor = if (so.has("dynamicColor")) so.optBoolean("dynamicColor") else null
+                        dynamicColor = if (so.has("dynamicColor")) so.optBoolean("dynamicColor") else null,
+                        hideNavigationBar = if (so.has("hideNavigationBar")) so.optBoolean("hideNavigationBar") else null
                     )
                 }
             }
